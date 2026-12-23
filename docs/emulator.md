@@ -112,7 +112,7 @@ to its `profile.json` (same directives as `emulator/guest/drivers/display.conf`,
 size too. The QSM501 driver has the 800x480 mode.
 
 Android Auto on the narrow panel: the capture path reads the panel size from display.conf. With
-`screen = full` and `full_margins = 80 48 116` the 720x432 phone UI area is scaled to the 800x480 panel
+`screen = full` and `full_margins = 80 48 116` the 720x432 phone UI area is shown 1:1, centred, on the 800x480 panel
 (`car/apps/aa/aa-on-65.conf`). This branch keeps the pre-HD capture app: the fake DSP does not implement the current
 main line's c64avc HD decoder path. The acceptance tests' 1280px coordinates are not adapted.
 

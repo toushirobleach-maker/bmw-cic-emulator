@@ -275,6 +275,12 @@ static void geo_update(void)
     if (C.screen == SCR_FULL) {
         g_geo[2] = 800 - C.full_m[0]; g_geo[3] = 480 - C.full_m[1];   /* the phone's UI area ... */
         g_geo[6] = g_scr_w; g_geo[7] = g_scr_h;                         /* ... scaled to the panel: 1280x480 wide, 800x480 6.5" */
+        if (g_scr_w == 800 && g_scr_h == 480 && g_geo[2] == 720 && g_geo[3] == 432) {
+            /* 6.5": the capture path is 720 px wide.  Show that 720x432 UI 1:1, centred, not stretched to 800x480:
+               scaling it by 800/720 made the AA text look shifted/blurred (the HMI itself is native 800x480). */
+            g_geo[4] = (g_scr_w - g_geo[2]) / 2; g_geo[5] = (g_scr_h - g_geo[3]) / 2;
+            g_geo[6] = g_geo[2]; g_geo[7] = g_geo[3];
+        }
     }
 }
 static void route_write(void)                   /* route module input; naaroute reads it at `set` (the next focus gain) */
