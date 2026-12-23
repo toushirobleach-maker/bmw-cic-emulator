@@ -128,6 +128,20 @@ typedef struct {
 } Conf;
 static Conf C;
 static short g_geo[8];                          /* geometry of the current screen mode (overlay placement, capture crop) */
+static int g_scr_w = 1280, g_scr_h = 480;       /* the panel (display.conf): 1280x480 wide, 800x480 on the 6.5" CIC */
+static void screen_size_read(void)
+{
+    FILE *f = fopen("/etc/system/config/display.conf", "r");
+    char line[256]; int x = 0, y = 0, v;
+    if (f) {
+        while (fgets(line, sizeof line, f)) {
+            if (sscanf(line, " xres=%d", &v) == 1) x = v;
+            else if (sscanf(line, " yres=%d", &v) == 1) y = v;
+        }
+        fclose(f);
+    }
+    if (x > 0 && y > 0) { g_scr_w = x; g_scr_h = y; }
+}
 static int hides_hmi(void) { return C.screen != SCR_NORMAL && C.screen != SCR_NATIVE; }   /* picture covers the CIC's left column */
 
 static void conf_defaults(Conf *c)
@@ -258,7 +272,10 @@ static void log_apply(void)                     /* naad.log now; libcicaa's logs
 static void geo_update(void)
 {
     memcpy(g_geo, SCR_GEO[C.screen], sizeof g_geo);
-    if (C.screen == SCR_FULL) { g_geo[2] = 800 - C.full_m[0]; g_geo[3] = 480 - C.full_m[1]; }   /* the phone's UI area, scaled to 1280x480 */
+    if (C.screen == SCR_FULL) {
+        g_geo[2] = 800 - C.full_m[0]; g_geo[3] = 480 - C.full_m[1];   /* the phone's UI area ... */
+        g_geo[6] = g_scr_w; g_geo[7] = g_scr_h;                         /* ... scaled to the panel: 1280x480 wide, 800x480 6.5" */
+    }
 }
 static void route_write(void)                   /* route module input; naaroute reads it at `set` (the next focus gain) */
 {
@@ -664,7 +681,7 @@ static int lm_place(int x, int y, int w, int h)         /* as Root's setScreenVi
     a = lmgrResizeDisplayable(VIDEO_CID, w, h); lm_moved = 1;
     if (!cap_free()) return -1;
     b = lmgrSetDestinationViewport(VIDEO_CID, x, y, w, h, 0);
-    lm_moved = x || y || w != 1280 || h != 480;
+    lm_moved = x || y || w != g_scr_w || h != g_scr_h;
     LOG("video: place %d,%d %dx%d -> %d %d", x, y, w, h, a, b);
     return 0;
 }
@@ -689,7 +706,7 @@ static void lm_give_back(void)
         else if (lm_ok()) lmgrShowDisplayables(&c, 1, 0);
         S->screen_owned = 0;
     }
-    if (lm_moved) lm_place(0, 0, 1280, 480);
+    if (lm_moved) lm_place(0, 0, g_scr_w, g_scr_h);
 }
 
 /* the status line of the app's page (the shim shows "Status: <text>") */
@@ -761,6 +778,7 @@ int main(int argc, char **argv)
     int f, loaded, fresh = 1, slot; long t_restart = 0, t_re = 0, t_shown = 0, backoff = 3000; unsigned last_sess = ~0u, was = 0; pthread_t vt; pthread_attr_t at; short at_geo[4];
     const char *e = getenv("CICAPP_SLOT");
     t0 = ms();
+    screen_size_read();
     setvbuf(stdout, 0, _IOLBF, 0);
     if (argc > 1 && !strcmp(argv[1], "--restore")) return restore();
     if (argc > 1 && !strcmp(argv[1], "--settings")) return settings_mode(0, 0);
@@ -777,6 +795,7 @@ int main(int argc, char **argv)
     S = &P->app[slot];
     S->ridx = S->widx; S->app_want = WANT_BACK; g_sess = SESS_IDLE; g_frames = 0; S->screen_owned = 0;
     conf_load();
+    LOG("PANEL %dx%d", g_scr_w, g_scr_h);
     settings_declare();
     LOG("UP pid=%d prio=%d slot=%d mode=%s", getpid(), getprio(0), slot, SCR_NAME[C.screen]);
     loaded = aa_load() == 0;
