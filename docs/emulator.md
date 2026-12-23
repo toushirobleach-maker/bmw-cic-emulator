@@ -100,6 +100,19 @@ Replaced, because the hardware or the other control units are absent:
 | NIC | SMC91C111 with host forwards | ftp, ssh, telnet and the 7331 trace port on 127.0.0.1 |
 | coding | synthetic best-evidence US coding | not read from the car; REMOTE_HMI active so that plugins load |
 
+## Display size
+
+The default profile boots the wide 1280x480 panel. The CIC High HMI also supports the 6.5" 800x480 panel: HmiMain takes its
+displayable's size from the mode io-display reports, and the matching coding is `DISPLAY_VARIANTE=schmales_display`.
+
+On the car `CicHighEceUsaRoot` links `/etc/system/config/display.conf` to `display_narrow.conf`; the emulator does not run Root,
+so a profile brings the two inputs itself: its `coding.args` sets `DISPLAY_VARIANTE=schmales_display`, and a `display.conf` next
+to its `profile.json` (same directives as `emulator/guest/drivers/display.conf`, with `xres=800`) is used as the image's
+`/etc/system/config/display.conf` by `cic image build --profile NAME`. `fake-root` reads that file for its video displayable's
+size too. The QSM501 driver has the 800x480 mode.
+
+Not adapted for the narrow mode: the Android Auto geometry constants and the acceptance tests' 1280px coordinates.
+
 ## Features
 
 - **Apps** (`--enable-apps`): the platform and its apps, see [native-apps.md](native-apps.md). Native Android Auto (`aa`) runs the

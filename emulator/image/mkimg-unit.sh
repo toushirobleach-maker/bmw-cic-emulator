@@ -75,6 +75,19 @@ if [ -n "$APPS" ]; then
     APPX="$P/CicApps.manifest=$CAR_PLATFORM/CicApps.manifest,$P/CicApps.xml=$CAR_PLATFORM/CicApps.xml,$P/CicApps.so=$PB/$SHIM"
 fi
 mkspec "$C" "$X" "$B/cic.json"
+# A profile may bring its own display driver configuration, next to profile.json
+# (a 6.5" panel: display.conf with xres=800, for DISPLAY_VARIANTE=schmales_display).
+# The HMI takes its displayable size from the mode io-display reports, so the
+# emulator's default 1280x480 display.conf must be replaced for that profile.
+if [ -f "$PD/display.conf" ]; then
+    python3 -I - "$B/cic.json" "$PD/display.conf" <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1]))
+for f in s['files']:
+    if f['path'] == 'etc/system/config/display.conf': f['src'] = sys.argv[2]
+json.dump(s, open(sys.argv[1], 'w'), indent=1)
+PY
+fi
 python3 -I - "$B/cic.json" "${APPX:-}" <<'PY'
 import json, sys
 s = json.load(open(sys.argv[1]))
