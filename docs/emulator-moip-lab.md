@@ -23,6 +23,10 @@ It is emulator-only and read-only.
 - **Unit port `moip`**: every unit now gets a QEMU hostfwd `127.0.0.1:<b+50> -> 169.254.199.99:10200`
   (car65: 52150), shown by `cic unit list`.  The CIC-internal clients still connect to
   `127.0.0.1:10200` unchanged.
+- **guest-side `/usr/bin/moip-query`** (`emulator/guest/fakes/moip/moip-query.c`): the same minimal client compiled
+  for SH4 and shipped in the image.  It connects to the guest loopback `127.0.0.1:10200` directly (no
+  hostfwd), so the request really originates inside the CIC:
+  `cic ctl --unit car65 sh '/usr/bin/moip-query 12 1A80 22F199'`.
 - **`emulator/aahost/moip_lab.py`**: host-side MOIP 1.2 client.  It reads the unit port, performs the
   handshake/registration and sends the requests.  It retries up to `--wait` seconds because the guest
   network comes up late (`UNIT-INETD-UP`); run it after HMI-ready or let the default retry wait.
@@ -43,7 +47,7 @@ It is emulator-only and read-only.
 .venv/bin/cic ctl --unit car65 sh 'cat /dev/shmem/moip.log'
 ```
 
-Automated regression: `.venv/bin/cic test moip --jobs 1` (8 checks, fresh f13-us65 image).
+Automated regression: `.venv/bin/cic test moip --jobs 1` (9 checks, fresh f13-us65 image; includes the guest-side query).
 The last command shows the full path, for example:
 
 ```

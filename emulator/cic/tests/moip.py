@@ -25,6 +25,10 @@ def run(t: Test) -> int:
         t.C('virtual gateway made ISO-TP CAN frames 6F1 -> 6F9',
             'VCAN TX id=6F1' in log and 'VCAN RX id=6F9' in log and 'GW tester=F7 target=12 bus=PT-CAN' in log,
             (log[-400:] if log else 'no moip log'))
+        e.ctl.sh('/usr/bin/moip-query 12 1A80 22F199 > /dev/shmem/moipq.out 2>&1')
+        q = e.ctl.sh('cat /dev/shmem/moipq.out')
+        t.C('guest-side moip-query runs inside CIC and gets the custom reply',
+            '1A80 -> 5A80454D55' in q and '22F199 -> 62F1994F4B' in q, q[-200:])
         out2 = query(e.name, 'F7', '12', '22F199')
         t.C('second MOIP session after disconnect still works', '22F199 -> 62F1994F4B' in out2, out2[-200:])
         out4 = query(e.name, 'F4', '12', '1A80')

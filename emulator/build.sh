@@ -21,7 +21,7 @@ bin() { _d=$1; shift; _go=; for _f; do [ -f "$_d/build/$_f" ] && [ -z "$(newer "
 bin "$GUEST_STARTUP" startup-qemu-r2d.elf
 bin "$GUEST_DRIVERS" devg-qsm501.so qidle
 bin "$GUEST_FAKES/mtp" fake-mtp mtp-client
-bin "$GUEST_FAKES/moip" fake-moip
+bin "$GUEST_FAKES/moip" fake-moip moip-query
 bin "$GUEST_FAKES/ch4" fake-ch4
 bin "$GUEST_FAKES/otf" fake-otf
 bin "$GUEST_FAKES/eeprom" fake-eeprom

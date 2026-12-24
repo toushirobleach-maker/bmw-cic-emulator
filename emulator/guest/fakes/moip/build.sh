@@ -10,6 +10,7 @@ sh /usr/local/bin/setup-sdk.sh >/dev/null 2>&1
 export PATH="$QNX_HOST/usr/bin:$PATH"
 mkdir -p /w/build && cd /w/build
 sh-unknown-nto-qnx6.3.0-gcc -m4 -O2 -Wall -o fake-moip ../fake-moip.c -lsocket
+sh-unknown-nto-qnx6.3.0-gcc -m4 -O2 -Wall -o moip-query ../moip-query.c -lsocket
 sh-unknown-nto-qnx6.3.0-readelf -d fake-moip | grep NEEDED
-ls -l fake-moip
+ls -l fake-moip moip-query
 '
