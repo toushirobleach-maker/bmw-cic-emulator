@@ -5,6 +5,7 @@ import os, subprocess, sys
 from .harness import Test
 
 LAB = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'aahost', 'moip_lab.py'))
+VCANLAB = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'aahost', 'vcan_lab.py'))
 
 
 def query(unit, tester='F7', ecu='12', *reqs, port=None, wait=300):
@@ -14,10 +15,17 @@ def query(unit, tester='F7', ecu='12', *reqs, port=None, wait=300):
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=wait + 120)
     return p.stdout + p.stderr
 
+def vcan_send(port, *args, wait=1.5):
+    p = subprocess.run([sys.executable, VCANLAB, '--port', str(port), '--wait', str(wait), 'send'] + list(args),
+                       capture_output=True, text=True, timeout=wait + 60)
+    return p.stdout + p.stderr
+
 
 def run(t: Test) -> int:
     with t.emu(name='moip', profile='f13-us65') as e:
-        port = e.ctl.status()['ports']['moip']
+        ports = e.ctl.status()['ports']
+        port = ports['moip']
+        vport = ports['vcan']
         out = query(e.name, 'F7', '12', '1A80', '22F150', '22F199', '22F190', port=port)
         t.C('MOIP 1.2 handshake + registry + REG_MODEL F7',
             'handshake ok: protocol 1.2, network 04, registry 06/F7 snapshot, REG_MODEL F7' in out, out[-300:])
@@ -41,5 +49,16 @@ def run(t: Test) -> int:
         out4 = query(e.name, 'F4', '12', '1A80', port=port)
         t.C('F4 cannot reach DDE (timeout/no answer) while handshake itself is OK',
             'handshake ok' in out4 and 'timeout/no answer' in out4, out4[-200:])
+        vout = vcan_send(vport, '6F1', '0322F199')
+        t.C('virtual CAN injector: raw 6F1 SF reaches the virtual DDE and gets 6F9',
+            'VCAN INJECT id=6F1 dlc=4 03 22 F1 99' in vout and 'VCAN RX id=6F9' in vout and '05 62 F1 99 4F 4B' in vout,
+            vout[-400:])
+        raw = vcan_send(vport, '123', 'AABBCC')
+        t.C('arbitrary 11-bit CAN ID/data is broadcast on the virtual bus',
+            'VCAN INJECT id=123 dlc=3 AA BB CC' in raw, raw[-300:])
+        vlong = vcan_send(vport, '6F1', '0322F190')
+        t.C('raw CAN request gets the 20-byte segmented response too',
+            'VCAN RX id=6F9 dlc=8 10 14' in vlong and 'VCAN FC id=6F1 dlc=3 30 00 00' in vlong and '[CF 2]' in vlong,
+            vlong[-400:])
         t.C('fake-moip still alive after all sessions', 'fake-moip' in e.ctl.sh('pidin') and 'MOIP client connected' in log)
     return t.finish()

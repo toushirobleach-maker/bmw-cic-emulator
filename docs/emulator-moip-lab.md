@@ -24,7 +24,17 @@ It is emulator-only and read-only.
 - **Unit port `moip`**: every unit now gets a QEMU hostfwd `127.0.0.1:<b+50> -> 169.254.199.99:10200`
   (car65: 52150), shown by `cic unit list`.  The CIC-internal clients still connect to
   `127.0.0.1:10200` unchanged.
-- **guest-side `/usr/bin/moip-query`** (`emulator/guest/fakes/moip/moip-query.c`): the same minimal client compiled
+- **Virtual CAN bus (text, TCP 10201)**: `fake-moip` also listens on `VCAN` all interfaces.  Any
+  connected client receives the same `VCAN ...` lines seen in the log (a monitor).  It may inject a
+  11-bit frame with `SEND <idhex> <datahex...>`; the event is logged/broadcast as `VCAN INJECT ...`.
+  A valid ISO-TP single frame on **06F1** (`0L` + KWP/UDS, L<=7) is heard by the virtual DDE and gets
+  its reply on **06F9**, without a MOIP socket.  The bus is a teaching model: no arbitration/ACK/errors/
+  retries/timing and no HMI wiring (the FBlock/FktID translation is a separate missing piece).
+- **Host port `vcan`**: QEMU hostfwd `127.0.0.1:<b+51> -> 169.254.199.99:10201` (car65: 52151),
+  and **`emulator/aahost/vcan_lab.py`**:
+  `... vcan_lab.py --unit car65 send 6F1 0322F199` / `... monitor`.
+- **guest-side `/usr/bin/moip-query`**
+ (`emulator/guest/fakes/moip/moip-query.c`): the same minimal client compiled
   for SH4 and shipped in the image.  It connects to the guest loopback `127.0.0.1:10200` directly (no
   hostfwd), so the request really originates inside the CIC:
   `cic ctl --unit car65 sh '/usr/bin/moip-query 12 1A80 22F199'`.
@@ -48,7 +58,9 @@ It is emulator-only and read-only.
 .venv/bin/cic ctl --unit car65 sh 'cat /dev/shmem/moip.log'
 ```
 
-Automated regression: `.venv/bin/cic test moip --jobs 1` (11 checks, fresh f13-us65 image; includes the guest-side query and the 20-byte multi-frame reply).
+Automated regression: `.venv/bin/cic test moip --jobs 1` (14 checks, fresh f13-us65 image; includes the guest-side query, the 20-byte multi-frame reply and the raw virtual CAN injector).
+`vcan_lab.py` is the host face of the same text port: `... --unit car65 monitor` or `... send 6F1 0322F199`.
+It shows e.g. `VCAN INJECT id=6F1 dlc=4 03 22 F1 99` followed by `VCAN RX id=6F9 dlc=6 05 62 F1 99 4F 4B`.
 The last command shows the full path, for example:
 
 ```
@@ -66,9 +78,10 @@ MOIP TX tester=F7 reply=62 F1 99 4F 4B
 - `22F190` is the only long (>7 byte) reply currently; a realistic `6C 10 ...` block is still needed.
 - The gateway only knows the routes above and the few read-only services.  It is not a CAN controller
   model: no CAN arbitration/errors, no 29-bit IDs, no broadcast signal translation.
-- Virtual CAN is a log, not yet an injection bus.  Adding a `vcan` socket/CLI that puts arbitrary
-  11-bit ID+bytes on the virtual bus, and a gateway rule that turns a chosen frame into an HMI FBlock,
-  is the next milestone (needs the FBlock/FktID mapping for the target HMI model).
+- The virtual CAN injector exists now, but it is a text bus, not a CAN controller: 11-bit IDs only, no
+  arbitration/ACK/error frames, no bus timing.  An arbitrary frame is only logged; a 06F1 ISO-TP SF
+  request reaches the virtual DDE.  Translating a chosen CAN frame into an HMI FBlock (e.g. speed) is
+  the next milestone and needs the FBlock/FktID mapping for the target HMI model.
 - `mtp03`/GMTP v1 (used by older B0909 plugin paths) is not implemented; only MOIP 1.2.
-- One client at a time per fake-moip process (a second client waits in the listen backlog), read-only
-  services only.
+- MOIP connections are presently served one at a time (a second waits in the listen backlog); the
+  vcan port has 16 client slots.  All services are read-only.
