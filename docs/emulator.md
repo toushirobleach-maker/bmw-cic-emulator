@@ -111,12 +111,18 @@ to its `profile.json` (same directives as `emulator/guest/drivers/display.conf`,
 `/etc/system/config/display.conf` by `cic image build --profile NAME`. `fake-root` reads that file for its video displayable's
 size too. The QSM501 driver has the 800x480 mode.
 
-Android Auto on the narrow panel: the capture path reads the panel size from display.conf. This 6.5 branch widens the QEMU
-capture raster from 720 to 800 columns and accepts zero margins: with `screen = full` and `full_margins = 0 0 116` the
-phone draws a full 800x480 UI; the capture's sw-2 factor shows it losslessly as 798x480 at x=1
-(`car/apps/aa/aa-on-65.conf`). That raster change is emulator-only (the real CIC capture is 720 wide). This branch keeps the
-pre-HD capture app: the fake DSP does not implement the current main line's c64avc HD decoder path. The acceptance tests'
-1280px coordinates are not adapted.
+Android Auto on the narrow panel uses the main HD path (`cicaalive_hd` + `hdview`): it reads the screen size from
+display.conf, and the phone draws the 800x480 UI in the top left of its 1280x720 stream. In the emulator:
+- `emulator/guest/fakes/dspipc/fake-dspipc.c` accepts the HD image and 1280x720, receives the host-decoded RGBA5551 frames
+  over the `cic-hostpipe` RX ring, writes them into the three 1280x480 surfaces from `/dev/shmem/aap.l1`, and exposes a
+  flip in the cicaalive_hd CPR mailbox. `car/apps/aa/hd/emu.patch` also lets cicaalive_hd work without the Carmine PCI:
+  the graphics paddr is passed to the decoder directly.
+- `emulator/aahost/vidsink.py --hd-return` decodes the 1280x720 stream, crops it to 1280x480, converts RGB555 to RGBA5551
+  and sends each picture back to the guest (it is the stand-in for the c64avc decoder).
+- `devg-qsm501.c` advertises `DISP_LAYER_FORMAT_ARGB1555` in its layer query, so the layermanager can attach the 16-bit HD
+  window in the emulator (it rejected 0x1710 before this).
+This exercises the HD protocol and display path for the 6.5 profile; the decoder itself is ffmpeg here (the car runs the
+c64avc blob), so colour conversion is not bit-identical. The acceptance tests' 1280px coordinates are not adapted.
 
 ## Features
 

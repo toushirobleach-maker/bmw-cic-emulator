@@ -53,7 +53,8 @@ class AaHost:
                 os.remove(f)
         self.procs.append(subprocess.Popen([sys.executable, '-I', os.path.join(paths.AA_HOST, 'hprelay.py'), str(self.relay_port), str(phone_port), self.relay_log]))
         self.procs.append(subprocess.Popen([sys.executable, '-I', os.path.join(paths.AA_HOST, 'vidsink.py'), str(self.video_port), self.ovl, self.vlog]
-                                           + (['--record', self.vid] if record else [])))
+                                           + (['--record', self.vid] if record else [])
+                                           + (['--hd-return'] if os.environ.get('CIC_AA_HD_RETURN', '1') != '0' else [])))
         for _ in range(50):
             if os.path.exists(self.ovl):
                 break

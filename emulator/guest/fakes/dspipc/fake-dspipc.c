@@ -131,7 +131,8 @@ static void mem_del(int id)
 #define HP_SIZE 0x30000
 #define HP_WIN  0x10000
 #define HR(o)   (*(volatile uint32_t *)(hp + (o)))
-enum { HP_MAGIC = 0x00, HP_STATUS = 0x08, HP_TX_LEN = 0x10, HP_GEN = 0x20, HP_TX_TOTAL = 0x24 };
+enum { HP_MAGIC = 0x00, HP_STATUS = 0x08, HP_RX_AVAIL = 0x0c, HP_TX_LEN = 0x10, HP_RX_REQ = 0x14,
+       HP_RX_GOT = 0x18, HP_GEN = 0x20, HP_TX_TOTAL = 0x24 };
 #define QL_PHYS 0x13ef0000ul
 #define QO(o)   (*(volatile uint32_t *)(ql + (o)))
 enum { QO_CTRL = 0x40, QO_KICK = 0x60 };
@@ -159,6 +160,116 @@ static struct {
 } D;
 static unsigned char es[ES_MAX];
 
+/* ---------------- HD c64avc: the host decoder's pictures come back over the hostpipe RX ring ----------------
+ * cicaalive_hd sends the 1280x720 stream to us as before (we forward it to vidsink).  On HD the car's c64avc would
+ * decode it and write RGBA5551 into the three 1280x480 surfaces that hdview gave cicaalive in /dev/shmem/aap.l1.
+ * vidsink now sends the decoded RGB5551 pictures back (hdr {HDF1, seq, w, h} + pixels); this thread copies them to
+ * a surface, then exposes a flip in cicaalive_hd's CPR mailbox.  cicaalive_hd and hdview are the car's unmodified
+ * consumers of that mailbox; only the producer (c64avc on the DM642) is modelled here. */
+#define HDW 1280
+#define HDH 480
+#define HDFRAME (HDW * HDH * 2)
+#define HD_MBX_MAGIC 0x48525043u
+#define HD_DSP_MAGIC 0x44525043u
+#define HD_HDR_MAGIC 0x31464448u
+#define HD_MBX "/cicaa_mbx"
+static struct {
+    volatile uint32_t *m;
+    unsigned char *fr, *map[3];
+    uint32_t session, cfg, seq, decoded, gen;
+} H;
+static unsigned char hd_frame[HDFRAME];
+
+static int hd_map_surfaces(void)
+{
+    FILE *f = fopen("/dev/shmem/aap.l1", "r");
+    unsigned n, st, a[3]; int i;
+    if (!f) return -1;
+    if (fscanf(f, "AAL1 %u %x %x %x %x", &n, &st, &a[0], &a[1], &a[2]) != 5 || n != 3 || st != HDW * 2u || !a[0] || !a[1] || !a[2]) {
+        fclose(f); return -1;
+    }
+    fclose(f);
+    if (H.map[0]) return 0;
+    for (i = 0; i < 3; i++) {
+        H.map[i] = mmap_device_memory(0, HDFRAME, PROT_READ | PROT_WRITE | PROT_NOCACHE, 0, a[i]);
+        if (H.map[i] == MAP_FAILED) { H.map[i] = 0; say("HD surface %d paddr %08x map failed", i, a[i]); return -1; }
+    }
+    say("HD surfaces mapped: %08x %08x %08x", a[0], a[1], a[2]);
+    return 0;
+}
+
+/* read exactly n bytes from the hostpipe RX FIFO; the guest RX window is at hp + 0x20000 */
+static int hd_take(unsigned char *d, unsigned n)
+{
+    unsigned done = 0;
+    while (done < n) {
+        unsigned av = HR(HP_RX_AVAIL), k = av;
+        if (!k) { usleep(200); continue; }
+        if (k > n - done) k = n - done;
+        if (k > HP_WIN) k = HP_WIN;
+        HR(HP_RX_REQ) = k;
+        if (HR(HP_RX_GOT) != k) return -1;
+        memcpy(d + done, (const void *)(hp + 2 * HP_WIN), k);
+        done += k;
+    }
+    return 0;
+}
+
+static void *hd_thread(void *u)
+{
+    unsigned char hdr[16]; unsigned hgot = 0, pg = 0; int bad = 0;
+    (void)u;
+    for (;;) {
+        volatile uint32_t *m = H.m;
+        if (!m) {
+            int fd = shm_open(HD_MBX, O_RDWR, 0); void *p;
+            if (fd < 0) { usleep(10000); continue; }
+            p = mmap(0, 4096, PROT_READ | PROT_WRITE | PROT_NOCACHE, MAP_SHARED, fd, 0); close(fd);
+            if (p == MAP_FAILED) { usleep(10000); continue; }
+            H.m = m = p; H.gen = HR(HP_GEN); say("HD mailbox mapped");
+        }
+        if (m[0] != HD_MBX_MAGIC || !m[3] || m[4] != 0x20u || m[5] != HDW || m[6] != HDH || m[7] != HDW * 2u) {
+            usleep(2000); continue;
+        }
+        if (m[11] != H.session) {
+            if (hd_map_surfaces()) { say("HD no surfaces in /dev/shmem/aap.l1 (yet)"); usleep(20000); continue; }
+            H.session = m[11]; H.cfg = m[2]; H.seq = H.decoded = 0; H.gen = HR(HP_GEN);
+            say("HD session %08x, cfg %u: waiting for host pixels", m[11], m[2]);
+        }
+        if (HR(HP_GEN) != H.gen) { H.gen = HR(HP_GEN); hgot = pg = 0; say("HD hostpipe reconnect"); }
+        if (HR(HP_STATUS) & 2) { if (!bad) say("HD hostpipe RX overflow"); bad = 1; } else bad = 0;
+        if (hgot < 16) {
+            unsigned av = HR(HP_RX_AVAIL); if (!av) { usleep(300); continue; }
+            if (hd_take(hdr + hgot, 16 - hgot)) { usleep(1000); continue; }
+            hgot = 16;
+            if (*(uint32_t *)hdr != HD_HDR_MAGIC || *(uint32_t *)(hdr + 8) != HDW || *(uint32_t *)(hdr + 12) != HDH) {
+                /* garbage after a lost/partial frame: slide one byte and look for the next HDF1 */
+                memmove(hdr, hdr + 1, 15); hgot = 15; continue;
+            }
+            pg = 0;
+        } else {
+            unsigned av = HR(HP_RX_AVAIL); if (!av) { usleep(200); continue; }
+            if (hd_take(H.fr + pg, HDFRAME - pg)) { usleep(1000); continue; }
+            pg = HDFRAME;
+        }
+        if (hgot == 16 && pg == HDFRAME) {
+            uint32_t b = H.seq % 3, *d = (uint32_t *)(H.m + 16);
+            memcpy(H.map[b], H.fr, HDFRAME);
+            __asm__ __volatile__("" : : : "memory");
+            d[0] = HD_DSP_MAGIC; d[10] = H.session; d[11] = H.cfg; d[14] = 0x20u; d[15] = 2;
+            H.decoded++;
+            H.m[0x70 / 4] = H.decoded; H.m[0x74 / 4] = 0;
+            d[2] = b;
+            __asm__ __volatile__("" : : : "memory");
+            H.seq++;
+            d[1] = H.seq;
+            if (H.decoded == 1) say("HD first picture: seq %u buffer %u %dx%d", H.seq, b, HDW, HDH);
+            hgot = 0; pg = 0;
+        }
+    }
+    return 0;
+}
+
 static void image_load(void)
 {
     static const struct { long at; unsigned char stock[4], wide[4]; } P[2] = {
@@ -171,6 +282,15 @@ static void image_load(void)
         if (!fseek(f, P[i].at, SEEK_SET) && fread(b, 1, 4, f) == 4) { wide += !memcmp(b, P[i].wide, 4); stock += !memcmp(b, P[i].stock, 4); }
     fclose(f);
     D.max_w = wide == 2 ? 800 : stock ? 720 : 0;
+    if (!D.max_w) {                          /* HD (c64avc) image: dspload_hd links our 1280x720 picture decoder */
+        char ln[256]; int n = readlink(IMAGE_FILE, ln, sizeof ln - 1);
+        if (n > 0) {
+            ln[n] = 0;
+            if (strstr(ln, "hd5551") || strstr(ln, "hd")) {
+                D.max_w = 1280; say("image loaded: HD c64avc image %s, pictures up to 1280x720", ln); return;
+            }
+        }
+    }
     if (D.max_w) say("image loaded: %s, pictures up to %d wide", wide == 2 ? "patched" : "stock", D.max_w);
     else say("unknown DSP image: nothing will decode");
 }
@@ -225,7 +345,8 @@ static void video(const unsigned char *b, unsigned n)
         char s[80];
         if (n < 92) { fail("short video format block"); return; }
         D.w = b[0x1c] | b[0x1d] << 8; D.h = b[0x1e] | b[0x1f] << 8; D.vhdr = 2;
-        if (!D.w || !D.h || (int)D.w > D.max_w || ((D.w + 15) / 16) * ((D.h + 15) / 16) > MAX_MBS) {
+        if (!D.w || !D.h || (int)D.w > D.max_w ||
+            ((D.w + 15) / 16) * ((D.h + 15) / 16) > (D.max_w >= 1280 ? 3600u : MAX_MBS)) {
             snprintf(s, sizeof s, "Unsupported picture size %ux%u (image allows %d wide)", D.w, D.h, D.max_w); fail(s);
         }
         return;
@@ -400,7 +521,7 @@ static int dsp_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb
 }
 int main(int argc, char **argv)
 {
-    dispatch_t *dpp; resmgr_attr_t ra; dispatch_context_t *ctp; void *m; pthread_t th;
+    dispatch_t *dpp; resmgr_attr_t ra; dispatch_context_t *ctp; void *m; pthread_t th, hth;
     verbose = argc > 1 && !strcmp(argv[1], "-v");
     setvbuf(stdout, 0, _IOLBF, 0);
     m = mmap_device_memory(0, HP_SIZE, PROT_READ | PROT_WRITE | PROT_NOCACHE, 0, HP_PHYS);
@@ -414,6 +535,8 @@ int main(int argc, char **argv)
     cf.open = dsp_open; iof.devctl = dsp_devctl; iof.close_ocb = dsp_close; iof.unblock = dsp_unblock;
     if (resmgr_attach(dpp, &ra, "/dev/dspipc/dm642.0", _FTYPE_ANY, _RESMGR_FLAG_DIR, &cf, &iof, 0) == -1) { perror("resmgr_attach"); return 1; }
     if (pthread_create(&th, 0, ticker, 0)) { perror("pthread_create"); return 1; }
+    H.fr = hd_frame;
+    if (pthread_create(&hth, 0, hd_thread, 0)) { perror("pthread_create HD"); return 1; }
     say("up pid=%d", getpid());
     ctp = dispatch_context_alloc(dpp);
     for (;;) { if (!(ctp = dispatch_block(ctp))) { perror("dispatch_block"); return 1; } dispatch_handler(ctp); }

@@ -15,3 +15,7 @@ naaroute          755   build/naaroute              build/naaroute           bui
 libcicaa.so       755   build/libcicaa.so           build/libcicaa.so        build/libcicaa.so
 hu.crt            600   @AA_CERT/AAHU.CRT           @AA_CERT/AAHU.CRT        @AA_CERT/AAHU.CRT
 hu.key            600   @AA_CERT/AAHU.KEY           @AA_CERT/AAHU.KEY        @AA_CERT/AAHU.KEY
+cicaalive_hd      755   build/cicaalive_hd          build/cicaalive_hd       build/cicaalive_hd
+cpldspload        755   build/cpldspload            build/cpldspload         build/cpldspload
+dspload_hd        755   build/dspload_hd            build/dspload_hd         build/dspload_hd
+h264blob.bin      644   build/h264blob.bin          build/h264blob.bin       build/h264blob.bin

@@ -307,9 +307,9 @@ static int layer_ok(int l) { return l >= 0 && l < Q.nlayers && l < NLAY; }
 static int l_query(disp_adapter_t *a, int dispno, int layer, int fmt_idx, void *infop)
 {
     unsigned char b[120]; int req = *(int *)infop;
-    static const unsigned fmts[] = { DISP_LAYER_FORMAT_ARGB8888, DISP_LAYER_FORMAT_RGB565 };
+    static const unsigned fmts[] = { DISP_LAYER_FORMAT_ARGB8888, DISP_LAYER_FORMAT_RGB565, DISP_LAYER_FORMAT_ARGB1555 };
     LOG("layer_query disp=%d layer=%d fmt_idx=%d size=%d", dispno, layer, fmt_idx, req);
-    if (!layer_ok(layer) || fmt_idx < 0 || fmt_idx >= 2) return -1;
+    if (!layer_ok(layer) || fmt_idx < 0 || fmt_idx >= 3) return -1;
     memset(b, 0, sizeof b);
     *(int *)(b + 0) = 120;
     *(unsigned *)(b + 4) = fmts[fmt_idx];

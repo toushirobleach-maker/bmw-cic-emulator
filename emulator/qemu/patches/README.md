@@ -353,9 +353,3 @@ start from it; notes `emu/play-notes/snapshots.md`). A plain `diff -u` against t
   as the guest's pixels (800x480 on the 6.5 profile instead of 400x240 on a 2x Retina backing scale) and zoom interpolation is on.
   It is a host-view option only; the guest sees the same mode.
 
-## 0039 - sm501: 800-column capture raster for the 6.5 profile (2026-12-24, 6.5 branch)
-
-`hw/display/sm501.c`. Plain `diff -u`; apply with `patch -p1`.
-- `QO_RASTER_W` 720 -> 800: the capture model can take the full 800-wide AA UI (`naad`: screen=full, full_margins=0 0 116,
-  viewport 800x480). Because Carmine's horizontal factor is (sw-2)*0x800/dw, a 798-px destination is exact 1:1; the 6.5 profile
-  places it at x=1. This is an emulator-only widening, not a claim about the real CIC capture path (still 720 columns).

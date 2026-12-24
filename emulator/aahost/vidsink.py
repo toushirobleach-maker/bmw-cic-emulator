@@ -27,6 +27,10 @@ CAP = (1920 * 1088 * 3 // 2 + 4095) & ~4095            # one frame slot (largest
 VLEAD = int(os.environ.get('CIC_VLEAD_MS', '50')) / 1000.0
 PAL_FRAME = 0.040                                      # DM642 video port: PAL, 25 frames (50 fields) per second
 FF = '/opt/homebrew/bin/ffmpeg'
+HD_RETURN = '--hd-return' in sys.argv         # c64avc HD: send RGB5551 pictures back through the same hostpipe
+HD_MAGIC = 0x31464448                          # "HDF1" little-endian: u32 magic, seq, w, h
+hd_ones = None
+conn = None                                    # current hostpipe socket (set by reader)
 t0 = time.time()
 lk = threading.Lock()
 def log(m):
@@ -141,12 +145,12 @@ def push(b):
         q.append(b); qbytes += len(b); cv.notify()
 
 def reader():
-    global drop
+    global drop, conn
     srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(('127.0.0.1', lp)); srv.listen(1)
     fo = open(rec, 'ab') if rec else None; n = 0
     while True:
-        c, _ = srv.accept(); n += 1; c.settimeout(0.5); carry = b''
+        c, _ = srv.accept(); n += 1; c.settimeout(0.5); carry = b''; conn = c
         log('#%d connected' % n); want_reconnect.clear(); win_t = time.time(); win_au = st['au']
         while True:
             if want_reconnect.is_set():
@@ -170,6 +174,7 @@ def reader():
                     (st['shown'] - dec_win[1]) / (now - win_t), st['au'], st['idr'], st['sps'], st['bytes'], st['dec_frames'],
                     st['shown'], st['skipped'], st['drops'], st['restarts']))
                 win_t = now; win_au = st['au']; dec_win[0] = st['dec_frames']; dec_win[1] = st['shown']
+        if conn is c: conn = None
         c.close(); log('#%d closed: frames %d decoded %d' % (n, st['au'], st['dec_frames']))
 dec_win = [0, 0]
 
@@ -177,7 +182,11 @@ dec_win = [0, 0]
 pend = collections.deque(); plk = threading.Lock()     # (due time, w, h, frame bytes)
 
 def decoder_out(p, w, h):
-    n = w * h + 2 * ((w + 1) // 2) * ((h + 1) // 2)
+    global hd_ones
+    oh = h if not HD_RETURN else min(h, 480)
+    n = w * oh * 2 if HD_RETURN else w * h + 2 * ((w + 1) // 2) * ((h + 1) // 2)
+    if HD_RETURN and hd_ones is None:
+        hd_ones = int.from_bytes(b'\x01\x00' * (w * oh), 'little')
     while True:
         b = bytearray(n); view = memoryview(b); got = 0
         while got < n:                                   # the pipe is unbuffered: reads return partial frames
@@ -187,6 +196,21 @@ def decoder_out(p, w, h):
         b = bytes(b)
         st['dec_frames'] += 1
         if st['dec_frames'] == 1: log('first frame decoded @%.3f' % time.time())
+        if HD_RETURN:
+            # rgb555le from ffmpeg is 0rrrrrgggggbbbbb; c64avc-argb1555 writes rrrrrgggggbbbbba (A last).
+            out = ((int.from_bytes(b, 'little') << 1) | hd_ones).to_bytes(len(b), 'little')
+            c = conn
+            if c is not None:
+                hdr = struct.pack('<4I', HD_MAGIC, st['dec_frames'], w, oh)
+                mv = memoryview(hdr + out); off = 0
+                while off < len(mv):
+                    try: k = c.send(mv[off:])
+                    except socket.timeout: continue
+                    except OSError: break
+                    if not k: break
+                    off += k
+                if off == len(mv): st['shown'] += 1
+            continue
         with plk:
             pend.append((time.time() + VLEAD, w, h, b))
             while len(pend) > 64: pend.popleft()
@@ -222,9 +246,14 @@ def decoder():
         # reordering; the tap ends every picture with an access unit delimiter so the parser emits it at once.  NOT -fflags
         # nobuffer: with ffmpeg 8.1 on a pipe it produces no output at all (measured).  No scaling and no colour conversion:
         # the pictures leave as the decoder made them (QEMU 0026 models the car from there)
-        p = subprocess.Popen([FF, '-hide_banner', '-loglevel', 'error', '-flags', 'low_delay',
-                              '-probesize', '32', '-analyzeduration', '0', '-threads', '1', '-f', 'h264', '-i', 'pipe:0',
-                              '-pix_fmt', 'yuv420p', '-f', 'rawvideo', '-fps_mode', 'passthrough', 'pipe:1'],
+        args = [FF, '-hide_banner', '-loglevel', 'error', '-flags', 'low_delay',
+                '-probesize', '32', '-analyzeduration', '0', '-threads', '1', '-f', 'h264', '-i', 'pipe:0']
+        if HD_RETURN:
+            args += ['-vf', 'crop=%d:%d:0:0' % (w, min(h, 480)), '-pix_fmt', 'rgb555le']
+        else:
+            args += ['-pix_fmt', 'yuv420p']
+        args += ['-f', 'rawvideo', '-fps_mode', 'passthrough', 'pipe:1']
+        p = subprocess.Popen(args,
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(logf + '.ffmpeg', 'a'), bufsize=0)
         log('decoder pid %d (%dx%d)' % (p.pid, w, h))
         th = threading.Thread(target=decoder_out, args=(p, w, h), daemon=True); th.start()

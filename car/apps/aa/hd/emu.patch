@@ -1,0 +1,52 @@
+--- a/src/cicaalive/carmine.inc
++++ b/src/cicaalive/carmine.inc
+@@ -30,6 +30,7 @@
+ static struct {
+     int on, ready, taken, quit;
+     int pci; void *pdev;
++    int emu;                       /* QEMU emulator: no Carmine PCI; the graphics paddr is passed to the decoder directly */
+     uint64_t vram_cpu, vram_bus;
+     gf_dev_t dev;
+     gf_surface_t surf[4];
+@@ -295,6 +296,10 @@
+     k = fscanf(f, "AAL1 %u %x %x %x %x", &n, &st, &b0, &b1, &b2);
+     fclose(f);
+     if (k != 5 || n != 3 || !b0 || !b1 || !b2 || st < CM_W * 2u || (st & 63u)) return -1;
++    if (cm.emu) {
++        cm.nbuf = 3; cm.stride = st; cm.bus[0] = b0; cm.bus[1] = b1; cm.bus[2] = b2;
++        return 0;
++    }
+     /* naad gives CPU addresses in graphics memory; the DSP needs the bus addresses */
+     if (b0 < cm.vram_cpu || b1 < cm.vram_cpu || b2 < cm.vram_cpu) return -1;
+     cm.nbuf = 3; cm.stride = st;
+@@ -308,10 +313,16 @@
+     memset(&inf, 0, sizeof inf);
+     inf.VendorId = 0x10cf; inf.DeviceId = 0x202b;
+     if (ThreadCtl(_NTO_TCTL_IO, 0) == -1) { lg("CARMINE ThreadCtl failed"); return -1; }
+-    if ((cm.pci = pci_attach(0)) == -1) { lg("CARMINE pci_attach failed"); return -1; }
+-    if (!(cm.pdev = pci_attach_device(NULL, PCI_SHARE | PCI_SEARCH_VENDEV, 0, &inf))) { lg("CARMINE not on PCI"); return -1; }
+-    cm.vram_cpu = PCI_MEM_ADDR(inf.CpuBaseAddress[2]);
+-    cm.vram_bus = PCI_MEM_ADDR(inf.PciBaseAddress[2]);
++    if ((cm.pci = pci_attach(0)) == -1) {
++        cm.pci = -1; cm.emu = 1;
++        lg("CARMINE pci_attach failed: emulator mode, graphics paddr used directly");
++    } else if (!(cm.pdev = pci_attach_device(NULL, PCI_SHARE | PCI_SEARCH_VENDEV, 0, &inf))) {
++        cm.emu = 1;
++        lg("CARMINE not on PCI: emulator mode, graphics paddr used directly");
++    } else {
++        cm.vram_cpu = PCI_MEM_ADDR(inf.CpuBaseAddress[2]);
++        cm.vram_bus = PCI_MEM_ADDR(inf.PciBaseAddress[2]);
++    }
+     {   /* the status block: a shared page that naad reads (no surface of the graphics chip, no libgf here) */
+         int f = shm_open(HD_STATUS, O_RDWR | O_CREAT, 0644); void *p;
+         if (f < 0 || ftruncate(f, 4096) || (p = mmap(0, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, f, 0)) == MAP_FAILED) {
+@@ -320,7 +331,8 @@
+         close(f);
+         cm.si[3].vaddr = p;
+     }
+-    lg("HD graphics memory CPU 0x%08x bus 0x%08x", (unsigned)cm.vram_cpu, (unsigned)cm.vram_bus);
++    if (cm.emu) lg("HD emulator: paddr is the decoder bus address (no Carmine PCI)");
++    else lg("HD graphics memory CPU 0x%08x bus 0x%08x", (unsigned)cm.vram_cpu, (unsigned)cm.vram_bus);
+     return 0;
+ }
+ 
