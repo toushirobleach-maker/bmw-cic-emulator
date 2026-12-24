@@ -14,11 +14,12 @@ It is emulator-only and read-only.
   minimal implementation written from their documented wire description.
 - **Virtual diagnostic gateway + DDE**: F7 and FA reach `0x12` on `PT-CAN`; F4 only reaches
   K-CAN ECUs (`00`, `40`, `60`) and gets no answer from the DDE (it times out, like the measured car).
-  Each request/reply is printed as an ISO-TP single frame on a synthetic virtual CAN bus:
-  `VCAN TX id=6F1 ...` and `VCAN RX id=6F9 ...`.  **These IDs are assigned by the lab model, not BMW
-  production IDs.**  Both fit one 8-byte CAN frame in this milestone.
+  Each request/reply is printed on a synthetic virtual CAN bus: `VCAN TX id=6F1 ...` and
+  `VCAN RX id=6F9 ...`.  Short messages are ISO-TP single frames; a reply >7 bytes is shown as
+  FF -> FC -> CF frames.  **These IDs are assigned by the lab model, not BMW production IDs.**
 - Replies implemented: KWP `1A 80` -> `5A 80 45 4D 55` ("EMU"); UDS `22 F1 50` -> `62 F1 50 45 4D 55`;
-  **custom UDS DID `22 F1 99` -> `62 F1 99 4F 4B` (ASCII "OK")**; `3E 00/80/01/02` -> `7E xx`.
+  **custom UDS DID `22 F1 99` -> `62 F1 99 4F 4B` (ASCII "OK")**; a 17-char VIN-like reply
+  `22 F1 90` -> 20 bytes `62 F1 90 57 42 41 45 4D 55 30...` shown as FF/FC/CF; `3E 00/80/01/02` -> `7E xx`.
   Unknown service -> `7F <sid> 11`; unknown DID -> `7F 22 31`.
 - **Unit port `moip`**: every unit now gets a QEMU hostfwd `127.0.0.1:<b+50> -> 169.254.199.99:10200`
   (car65: 52150), shown by `cic unit list`.  The CIC-internal clients still connect to
@@ -47,7 +48,7 @@ It is emulator-only and read-only.
 .venv/bin/cic ctl --unit car65 sh 'cat /dev/shmem/moip.log'
 ```
 
-Automated regression: `.venv/bin/cic test moip --jobs 1` (9 checks, fresh f13-us65 image; includes the guest-side query).
+Automated regression: `.venv/bin/cic test moip --jobs 1` (11 checks, fresh f13-us65 image; includes the guest-side query and the 20-byte multi-frame reply).
 The last command shows the full path, for example:
 
 ```
@@ -60,8 +61,9 @@ MOIP TX tester=F7 reply=62 F1 99 4F 4B
 
 ## Limits / next steps
 
-- Only ISO-TP single-frame (<= 7 bytes) is modelled.  Real live data replies (e.g. `6C 10 ...` blocks,
-  larger `22` replies) need ISO-TP multi-frame + flow control.
+- ISO-TP output segmentation is modelled for the diagnostic replies (SF, FF -> FC -> CF), but incoming
+  multi-frame requests are not reassembled yet and there is no real timing/BS/STmin state machine.
+- `22F190` is the only long (>7 byte) reply currently; a realistic `6C 10 ...` block is still needed.
 - The gateway only knows the routes above and the few read-only services.  It is not a CAN controller
   model: no CAN arbitration/errors, no 29-bit IDs, no broadcast signal translation.
 - Virtual CAN is a log, not yet an injection bus.  Adding a `vcan` socket/CLI that puts arbitrary

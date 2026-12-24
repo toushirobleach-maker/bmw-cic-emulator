@@ -13,9 +13,9 @@
  * ECUs too) into the same log.  Those CAN IDs are assigned by this lab model; they are NOT claims
  * about BMW's production addressing.  The service is read-only: no DTC clear, no coding, no writes.
  *
- * First milestone: KWP 1A 80, UDS 22 F1 50 and a CUSTOM UDS DID 22 F1 99 -> 62 F1 99 'OK'.
- * Longer replies / multi-frame ISO-TP are for the next step.  MOIP 1.2 only: GMTP v1 (mtp03) is
- * not implemented here.
+ * Read-only replies: KWP 1A 80, UDS 22 F1 50, CUSTOM 22 F1 99 -> 62 F1 99 "OK" and the long
+ * VIN-like answer 22 F1 90 -> 62 F1 90 + 17 chars (shown as FF/FC/CF ISO-TP segmentation).
+ * MOIP 1.2 only: GMTP v1 (mtp03) is not implemented here.
  *
  * usage: fake-moip [-l LOGFILE]  (default log /dev/shmem/moip.log; stdout also gets every line)
  * EMULATOR ONLY.
@@ -110,14 +110,31 @@ static void send_status_registry(int fd)
     send_all(fd, st, 4); send_all(fd, b, i);
 }
 
-/* ---- virtual CAN: every diagnostic exchange is printed as its ISO-TP single frame ---- */
+/* ---- virtual CAN: an ISO-TP message, single frame or segmented (FF -> FC -> CF) ----
+ * Single frame: 0L + payload (L<=7).  Segmented: FF 1L<len> + first 6 bytes; the receiver
+ * answers FC 30 00 00; then CF 21, 22, ... carry the remaining bytes.  Only the frame
+ * encoding is printed here; the diag path still knows the whole reply synchronously. */
 static void vcan_frame(const char *dir, unsigned id, const unsigned char *payload, unsigned n)
 {
-    unsigned char f[8]; char hs[32]; unsigned k = 0;
-    if (n > 7) return;                                  /* first milestone: single-frame only */
-    f[k++] = (unsigned char)n; memcpy(f + k, payload, n); k += n;
-    hx(f, k, hs, sizeof hs);
-    lg("VCAN %s id=%03X dlc=%u %s", dir, id, k, hs);
+    unsigned char f[8]; char hs[64]; unsigned i, off = 0, seq = 1, k;
+    if (n <= 7) {
+        f[0] = (unsigned char)n; memcpy(f + 1, payload, n); k = n + 1;
+        hx(f, k, hs, sizeof hs); lg("VCAN %s id=%03X dlc=%u %s", dir, id, k, hs);
+        return;
+    }
+    f[0] = (unsigned char)(0x10 | ((n >> 8) & 0x0f)); f[1] = (unsigned char)(n & 0xff);
+    memcpy(f + 2, payload, 6); hx(f, 8, hs, sizeof hs);
+    lg("VCAN %s id=%03X dlc=8 %s  [FF len=%u]", dir, id, hs, n);
+    /* Flow Control comes from the other side of the link: tester->ECU for a reply, ECU->tester for a request. */
+    lg("VCAN FC id=%03X dlc=3 30 00 00", id == CAN_RSP_ID ? CAN_REQ_ID : CAN_RSP_ID);
+    off = 6;
+    while (off < n) {
+        k = n - off > 7 ? 7 : n - off;
+        f[0] = (unsigned char)(0x20 | (seq & 0x0f)); memcpy(f + 1, payload + off, k);
+        hx(f, k + 1, hs, sizeof hs); lg("VCAN %s id=%03X dlc=%u %s  [CF %u]", dir, id, k + 1, hs, seq);
+        off += k; seq++;
+    }
+    (void)i;
 }
 /* Send a request through the synthetic gateway and produce the virtual ECU's reply.
  * Returns the reply length, or 0 to stay silent (unknown route / wrong tester). */
@@ -140,6 +157,8 @@ static unsigned gateway(unsigned tester, unsigned target, const unsigned char *q
             r[0]=0x62; r[1]=0xf1; r[2]=0x50; memcpy(r+3, "EMU", 3); m=6;
         } else if (n == 3 && q[1] == 0xf1 && q[2] == 0x99) {
             r[0]=0x62; r[1]=0xf1; r[2]=0x99; r[3]='O'; r[4]='K'; m=5;   /* CUSTOM DID */
+        } else if (n == 3 && q[1] == 0xf1 && q[2] == 0x90) {
+            r[0]=0x62; r[1]=0xf1; r[2]=0x90; memcpy(r+3, "WBAEMU00000000001", 17); m=20; /* long answer -> multi-frame */
         } else {
             r[0]=0x7f; r[1]=0x22; r[2]=0x31; m=3;
         }
