@@ -29,6 +29,7 @@ REGISTRY = {
     'accept': ('accept', 'run', 'test'),
     'aa-route': ('aa', 'run_route', 'test'),
     'input': ('input', 'run', 'test'),
+    'moip': ('moip', 'run', 'test'),
     'shadow-offline': ('shadow', 'run_offline', 'test'),
     'guard-offline': ('offline', 'run_guard', 'test'),
     'audits': ('offline', 'run_audits', 'test'),

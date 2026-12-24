@@ -206,7 +206,10 @@ int main(int argc, char **argv)
     lg("fake MOIP 1.2 up at 127.0.0.1:%d (read-only lab; virtual gateway+ECU)", MOIP_PORT);
     for (;;) {
         int c = accept(s, 0, 0), rc;
-        if (c < 0) { if (errno == EINTR) continue; perror("accept"); break; }
+        if (c < 0) {
+            if (errno == EINTR || errno == ECONNABORTED || errno == EAGAIN || errno == EWOULDBLOCK || errno == ENOBUFS) continue;
+            perror("accept"); break;
+        }
         lg("MOIP client connected");
         handle_client(c); close(c); lg("MOIP client disconnected"); (void)rc;
     }

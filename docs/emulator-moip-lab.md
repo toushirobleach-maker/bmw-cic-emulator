@@ -43,6 +43,7 @@ It is emulator-only and read-only.
 .venv/bin/cic ctl --unit car65 sh 'cat /dev/shmem/moip.log'
 ```
 
+Automated regression: `.venv/bin/cic test moip --jobs 1` (8 checks, fresh f13-us65 image).
 The last command shows the full path, for example:
 
 ```
