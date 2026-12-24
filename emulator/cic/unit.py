@@ -57,7 +57,8 @@ def emu_creds(quiet: bool = False) -> tuple[str, str]:
 
 def ports_of(slot):
     b = PORT_BASE + 100 * slot
-    return {'ftp': b + 21, 'ssh': b + 22, 'telnet': b + 23, 'trace': b + 31, 'console': b + 44}
+    return {'ftp': b + 21, 'ssh': b + 22, 'telnet': b + 23, 'trace': b + 31, 'console': b + 44,
+            'moip': b + 50}                     # hostfwd -> guest 127.0.0.1:10200 (fake-moip)
 
 def port_free(p):
     s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -197,7 +198,8 @@ class Unit:
     def qemu_args(s, factory=False):
         """QEMU arguments of this unit (NV window, HDD, NIC with the host forwards); call start() first"""
         pt = s.ports
-        fw = ','.join('hostfwd=tcp:127.0.0.1:%d-%s:%d' % (pt[k], GUEST_IP, g) for k, g in (('ftp', 21), ('ssh', 22), ('telnet', 23), ('trace', 7331)))
+        fw = ','.join('hostfwd=tcp:127.0.0.1:%d-%s:%d' % (pt[k], GUEST_IP, g) for k, g in
+                      (('ftp', 21), ('ssh', 22), ('telnet', 23), ('trace', 7331), ('moip', 10200)))
         a = []
         for w, wd in s.p['flash']['windows'].items():
             a += ['-object', 'memory-backend-file,id=%s,size=%d,share=on,mem-path=%s' % (wd['qemu_id'], wd['size'], s.nv[w])]

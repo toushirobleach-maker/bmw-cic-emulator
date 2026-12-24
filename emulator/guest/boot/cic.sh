@@ -114,6 +114,7 @@ echo M4-LM-RC=$?
 /usr/bin/waitfor /dev/name/local/mtp00-out 10
 /usr/bin/waitfor /dev/name/local/mtp00-in 10
 echo M4-MTP-UP
+/usr/bin/fake-moip -l /dev/shmem/moip.log &        # emulator MOIP 1.2 + diagnostic gateway (guest-local TCP 10200)
 /sbin/devf-ram -i0 -s0,12m &      # -i0: array 0 even when an emulated unit's flash arrays (fs9, fsa) exist
 /usr/bin/waitfor /dev/fs0p0 10
 /usr/bin/flashctl -p /dev/fs0p0 -e -f -n /hbp -m

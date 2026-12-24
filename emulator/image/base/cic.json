@@ -261,6 +261,12 @@
    "align": 4096
   },
   {
+   "path": "usr/bin/fake-moip",
+   "src": "${GUEST_FAKES}/moip/build/fake-moip",
+   "mode": "0o555",
+   "align": 4096
+  },
+  {
    "path": "usr/bin/mtp-client",
    "src": "${GUEST_FAKES}/mtp/build/mtp-client",
    "mode": "0o555",

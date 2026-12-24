@@ -126,6 +126,7 @@ c64avc blob), so colour conversion is not bit-identical. The acceptance tests' 1
 
 ## Features
 
+- **MOIP lab**: the `fake-moip` guest service, a QEMU `moip` hostfwd, the virtual diagnostic gateway/ECU and the `moip_lab.py` client: see [emulator-moip-lab.md](emulator-moip-lab.md). It is a read-only teaching model, currently single-frame ISO-TP only.
 - **Apps** (`--enable-apps`): the platform and its apps, see [native-apps.md](native-apps.md). Native Android Auto (`aa`) runs the
   car's files: its USB traffic goes through the emulated phone and a relay on the Mac to the phone's head-unit server
   (`adb forward tcp:5277 tcp:5277`), and what it feeds the video DSP is decoded on the Mac into an SM501 overlay. It needs the
