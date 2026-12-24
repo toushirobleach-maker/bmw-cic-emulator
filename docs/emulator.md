@@ -111,10 +111,12 @@ to its `profile.json` (same directives as `emulator/guest/drivers/display.conf`,
 `/etc/system/config/display.conf` by `cic image build --profile NAME`. `fake-root` reads that file for its video displayable's
 size too. The QSM501 driver has the 800x480 mode.
 
-Android Auto on the narrow panel: the capture path reads the panel size from display.conf. With
-`screen = full` and `full_margins = 80 48 116` the 720x432 phone UI area is shown 1:1, centred, on the 800x480 panel
-(`car/apps/aa/aa-on-65.conf`). This branch keeps the pre-HD capture app: the fake DSP does not implement the current
-main line's c64avc HD decoder path. The acceptance tests' 1280px coordinates are not adapted.
+Android Auto on the narrow panel: the capture path reads the panel size from display.conf. This 6.5 branch widens the QEMU
+capture raster from 720 to 800 columns and accepts zero margins: with `screen = full` and `full_margins = 0 0 116` the
+phone draws a full 800x480 UI; the capture's sw-2 factor shows it losslessly as 798x480 at x=1
+(`car/apps/aa/aa-on-65.conf`). That raster change is emulator-only (the real CIC capture is 720 wide). This branch keeps the
+pre-HD capture app: the fake DSP does not implement the current main line's c64avc HD decoder path. The acceptance tests'
+1280px coordinates are not adapted.
 
 ## Features
 

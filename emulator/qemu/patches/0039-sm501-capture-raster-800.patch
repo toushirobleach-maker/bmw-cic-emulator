@@ -1,0 +1,11 @@
+--- a/hw/display/sm501.c
++++ b/hw/display/sm501.c
+@@ -2352,7 +2352,7 @@
+  *    G = 299 Y' - 100 Cb' - 209 Cr', B = 299 Y' + 516 Cb' (/256), i.e. BT.601 limited range (proven coefficients; the
+  *    Y' = Y - 16, C' = C - 128 offsets are inferred), 4:2:2 chroma repeated to both pixels of a pair (inferred).
+  */
+-#define QO_RASTER_W 720
++#define QO_RASTER_W 800                /* 6.5 branch: was 720; the capture path can take the phone's full 800-wide UI */
+ #define QO_RASTER_H 576
+ 
+ static inline int qo_clamp8(int v)

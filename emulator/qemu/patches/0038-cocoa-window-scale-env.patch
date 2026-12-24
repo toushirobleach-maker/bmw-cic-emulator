@@ -1,0 +1,19 @@
+--- a/ui/cocoa.m
++++ b/ui/cocoa.m
+@@ -500,8 +500,14 @@
+     [[self window] setContentAspectRatio:NSMakeSize(screen.width, screen.height)];
+ 
+     if (!([[self window] styleMask] & NSWindowStyleMaskResizable)) {
+-        CGFloat width = screen.width / [[self window] backingScaleFactor];
+-        CGFloat height = screen.height / [[self window] backingScaleFactor];
++        CGFloat scale = [[self window] backingScaleFactor];
++        const char *e = getenv("CIC_COCOA_SCALE");
++        if (e && atof(e) > 0) {
++            scale = atof(e);                 /* CIC: 1 = one guest pixel per Cocoa point (800x480 on Retina) */
++            zoom_interpolation = kCGInterpolationLow;
++        }
++        CGFloat width = screen.width / scale;
++        CGFloat height = screen.height / scale;
+ 
+         [[self window] setContentSize:NSMakeSize(width, height)];
+         [[self window] center];
